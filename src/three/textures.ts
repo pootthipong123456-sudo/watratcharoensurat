@@ -353,3 +353,34 @@ export function createWindowLightBeamTexture(maxAnisotropy: number): THREE.Canva
 
   return finalizeColorTexture(canvas, maxAnisotropy);
 }
+
+export function createPierSignTexture(
+  maxAnisotropy: number,
+  berthLabel: string,
+  accentBg: string,
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 192;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = accentBg;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  ctx.strokeStyle = '#FEF08A';
+  ctx.lineWidth = 12;
+  ctx.strokeRect(10, 10, canvas.width - 20, canvas.height - 20);
+
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = 'bold 54px "Prompt", "Noto Sans Thai", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(`FERRY ${berthLabel}`, canvas.width / 2, 74);
+
+  ctx.fillStyle = '#FEF9C3';
+  ctx.font = '600 32px "Noto Sans Thai", sans-serif';
+  ctx.fillText('ท่าเทียบเรือโดยสาร', canvas.width / 2, 138);
+
+  return finalizeColorTexture(canvas, maxAnisotropy);
+}
+

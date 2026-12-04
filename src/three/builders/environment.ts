@@ -1,6 +1,15 @@
 import * as THREE from 'three';
 import type { CampusMaterials } from '../materials';
-import { createRoadTexture, createTileWalkwayTexture } from '../textures';
+import { createPierSignTexture, createRoadTexture, createTileWalkwayTexture } from '../textures';
+
+export interface RoadVehicle {
+  group: THREE.Group;
+  wheels: THREE.Mesh[];
+  x: number;
+  z: number;
+  dir: 1 | -1;
+  speed: number;
+}
 
 export interface CampusEnvironmentParts {
   streetLights: THREE.PointLight[];
@@ -19,7 +28,10 @@ export interface CampusEnvironmentParts {
   rainRippleZ: Float32Array;
   rainRipplePhase: Float32Array;
   seaFoamMesh: THREE.Mesh;
-  boatGroup: THREE.Group;
+  ferryBoats: THREE.Group[];
+  vehiclesGroup: THREE.Group;
+  roadVehicles: RoadVehicle[];
+  clickableRoots: THREE.Object3D[];
   sunMesh: THREE.Mesh;
   moonMesh: THREE.Group;
   starsMesh: THREE.InstancedMesh;
@@ -62,6 +74,9 @@ export function buildCampusEnvironment(
   const streetLights: THREE.PointLight[] = [];
   const fountainDrops: THREE.Mesh[] = [];
   const clouds: THREE.Group[] = [];
+  const ferryBoats: THREE.Group[] = [];
+  const roadVehicles: RoadVehicle[] = [];
+  const clickableRoots: THREE.Object3D[] = [];
 
   const track = <T extends THREE.BufferGeometry>(g: T): T => {
     disposableGeometries.push(g);
@@ -232,70 +247,402 @@ export function buildCampusEnvironment(
   kindergartenPath.receiveShadow = true;
   scene.add(kindergartenPath);
 
-  // Island South Boardwalk & Wooden Pier (X = -32, leading out into the tropical sea)
-  const boardwalk = new THREE.Mesh(track(new THREE.BoxGeometry(4.4, 0.14, 23)), mats.woodLight);
+  // Island South Boardwalk & Twin Ferry Terminal (ท่าที่ 1 & ท่าที่ 2)
+  const boardwalk = new THREE.Mesh(track(new THREE.BoxGeometry(4.8, 0.16, 24)), mats.woodLight);
   boardwalk.position.set(-32, 0.04, 58);
   boardwalk.receiveShadow = true;
   scene.add(boardwalk);
 
-  const pierGroup = new THREE.Group();
-  const pierDeck = new THREE.Mesh(track(new THREE.BoxGeometry(4.6, 0.24, 22)), mats.woodLight);
-  pierDeck.position.set(-32, -0.22, 79.5);
-  pierDeck.castShadow = true;
-  pierDeck.receiveShadow = true;
-  pierGroup.add(pierDeck);
+  const terminalGroup = new THREE.Group();
+  // Cross-pier concourse header linking Berth 1 (x = -40) and Berth 2 (x = -24)
+  const concourseDeck = new THREE.Mesh(
+    track(new THREE.BoxGeometry(23.5, 0.26, 5.4)),
+    mats.woodLight,
+  );
+  concourseDeck.position.set(-32, -0.22, 72.2);
+  concourseDeck.castShadow = true;
+  concourseDeck.receiveShadow = true;
+  terminalGroup.add(concourseDeck);
 
-  const pilingGeo = track(new THREE.CylinderGeometry(0.18, 0.2, 2.5, 7));
-  for (const pz of [70, 74.5, 79, 83.5, 88]) {
-    for (const px of [-34.0, -30.0]) {
-      const piling = new THREE.Mesh(pilingGeo, mats.woodDark);
-      piling.position.set(px, -1.05, pz);
-      piling.castShadow = true;
-      pierGroup.add(piling);
+  const pilingGeo = track(new THREE.CylinderGeometry(0.18, 0.21, 2.5, 7));
+  for (const cx of [-42, -36, -32, -28, -22]) {
+    for (const cz of [70.2, 74.2]) {
+      const p = new THREE.Mesh(pilingGeo, mats.woodDark);
+      p.position.set(cx, -1.05, cz);
+      p.castShadow = true;
+      terminalGroup.add(p);
     }
   }
-  // Pier end warm lantern
-  const pierPost = new THREE.Mesh(track(new THREE.CylinderGeometry(0.08, 0.1, 2.8, 8)), mats.ironBlack);
-  pierPost.position.set(-30.2, 1.2, 89.2);
-  const pierBulb = new THREE.Mesh(track(new THREE.SphereGeometry(0.26, 8, 8)), mats.lampBulb);
-  pierBulb.position.set(-30.2, 2.65, 89.2);
-  const pierLight = new THREE.PointLight(0xffcf6e, 0, 20, 1.5);
-  pierLight.position.set(-30.2, 2.6, 89.2);
-  streetLights.push(pierLight);
-  pierGroup.add(pierPost, pierBulb, pierLight);
-  scene.add(pierGroup);
+  scene.add(terminalGroup);
 
-  // Cute Low-Poly Boat moored beside the pier
-  const boatGroup = new THREE.Group();
-  boatGroup.position.set(-25.8, -1.2, 86);
-  boatGroup.rotation.y = 0.22;
-  const hull = new THREE.Mesh(track(new THREE.BoxGeometry(2.2, 0.85, 5.4)), mats.trimBlue);
-  hull.position.y = 0.2;
-  const bow = new THREE.Mesh(track(new THREE.ConeGeometry(1.1, 1.8, 4)), mats.stuccoWhite);
-  bow.rotation.x = Math.PI / 2;
-  bow.rotation.y = Math.PI / 4;
-  bow.scale.set(1.0, 1.0, 0.52);
-  bow.position.set(0, 0.25, 3.5);
-  const boatBench = new THREE.Mesh(track(new THREE.BoxGeometry(1.8, 0.16, 1.2)), mats.woodLight);
-  boatBench.position.set(0, 0.55, 0.2);
-  const canopyPoleGeo = track(new THREE.CylinderGeometry(0.05, 0.05, 1.4, 6));
-  for (const cx of [-0.85, 0.85]) {
-    for (const cz of [-1.2, 1.1]) {
-      const cp = new THREE.Mesh(canopyPoleGeo, mats.metalPole);
-      cp.position.set(cx, 1.25, cz);
-      boatGroup.add(cp);
+  const tagEnvClickable = (root: THREE.Object3D, id: string) => {
+    root.userData.locationId = id;
+    root.traverse((c) => {
+      c.userData.locationId = id;
+      if ((c as THREE.Mesh).isMesh) {
+        c.castShadow = true;
+        c.receiveShadow = true;
+      }
+    });
+    clickableRoots.push(root);
+  };
+
+  // Helper to build a Ferry Berth finger (ท่าที่ 1 / ท่าที่ 2) + its docked Ferry Boat
+  const buildFerryBerthAndBoat = (spec: {
+    id: 'ferry1' | 'ferry2';
+    pierX: number;
+    boatX: number;
+    berthLabel: string;
+    signColorHex: string;
+    roofMat: THREE.Material;
+    stripeMat: THREE.Material;
+    gangwaySide: -1 | 1;
+  }) => {
+    const berthGroup = new THREE.Group();
+
+    const deck = new THREE.Mesh(track(new THREE.BoxGeometry(4.4, 0.24, 19.5)), mats.woodLight);
+    deck.position.set(spec.pierX, -0.22, 84.5);
+    berthGroup.add(deck);
+
+    for (const pz of [76.5, 81, 85.5, 90, 93.5]) {
+      for (const ox of [-1.9, 1.9]) {
+        const piling = new THREE.Mesh(pilingGeo, mats.woodDark);
+        piling.position.set(spec.pierX + ox, -1.05, pz);
+        berthGroup.add(piling);
+      }
     }
-  }
-  const boatCanopy = new THREE.Mesh(track(new THREE.BoxGeometry(2.1, 0.16, 2.8)), mats.trimYellow);
-  boatCanopy.position.set(0, 1.98, -0.05);
-  boatGroup.add(hull, bow, boatBench, boatCanopy);
-  boatGroup.traverse((c) => {
-    if ((c as THREE.Mesh).isMesh) {
-      c.castShadow = true;
-      c.receiveShadow = true;
+
+    // Mooring bollards
+    const bollardGeo = track(new THREE.CylinderGeometry(0.16, 0.2, 0.45, 7));
+    for (const bz of [79, 85, 91]) {
+      const bol = new THREE.Mesh(bollardGeo, mats.ironBlack);
+      bol.position.set(spec.pierX + spec.gangwaySide * 1.85, 0.12, bz);
+      berthGroup.add(bol);
     }
+
+    // Covered passenger waiting shelter on the pier
+    const shelterPostGeo = track(new THREE.CylinderGeometry(0.08, 0.09, 2.3, 7));
+    for (const ox of [-1.5, 1.5]) {
+      for (const oz of [77.5, 81.5]) {
+        const sp = new THREE.Mesh(shelterPostGeo, mats.stuccoWhite);
+        sp.position.set(spec.pierX + ox, 1.0, oz);
+        berthGroup.add(sp);
+      }
+    }
+    const shelterRoof = new THREE.Mesh(
+      track(new THREE.BoxGeometry(3.8, 0.2, 5.2)),
+      spec.roofMat,
+    );
+    shelterRoof.position.set(spec.pierX, 2.25, 79.5);
+    berthGroup.add(shelterRoof);
+
+    // Berth Signboard ("FERRY ท่าที่ 1" / "FERRY ท่าที่ 2")
+    const signTex = createPierSignTexture(maxAnisotropy, spec.berthLabel, spec.signColorHex);
+    disposableTextures.push(signTex);
+    const signMat = new THREE.MeshStandardMaterial({
+      map: signTex,
+      emissive: new THREE.Color(0xfef9c3),
+      emissiveMap: signTex,
+      emissiveIntensity: 0.25,
+      roughness: 0.45,
+    });
+    disposableMaterials.push(signMat);
+
+    const signBoard = new THREE.Mesh(track(new THREE.BoxGeometry(3.8, 1.4, 0.2)), mats.stuccoWhite);
+    signBoard.position.set(spec.pierX, 3.25, 76.9);
+    const signFaceFront = new THREE.Mesh(track(new THREE.PlaneGeometry(3.6, 1.25)), signMat);
+    signFaceFront.position.set(spec.pierX, 3.25, 77.02);
+    const signFaceBack = new THREE.Mesh(track(new THREE.PlaneGeometry(3.6, 1.25)), signMat);
+    signFaceBack.rotation.y = Math.PI;
+    signFaceBack.position.set(spec.pierX, 3.25, 76.78);
+    berthGroup.add(signBoard, signFaceFront, signFaceBack);
+
+    // Boarding gangway bridge from pier deck to ferry
+    const gangway = new THREE.Mesh(track(new THREE.BoxGeometry(2.0, 0.12, 2.4)), mats.trimYellow);
+    gangway.position.set(spec.pierX + spec.gangwaySide * 2.5, -0.02, 85.2);
+    gangway.rotation.z = spec.gangwaySide * -0.06;
+    berthGroup.add(gangway);
+
+    // Pier-end warm lantern
+    const pierPost = new THREE.Mesh(track(new THREE.CylinderGeometry(0.08, 0.1, 2.8, 8)), mats.ironBlack);
+    pierPost.position.set(spec.pierX - spec.gangwaySide * 1.4, 1.25, 93.4);
+    const pierBulb = new THREE.Mesh(track(new THREE.SphereGeometry(0.26, 8, 8)), mats.lampBulb);
+    pierBulb.position.set(spec.pierX - spec.gangwaySide * 1.4, 2.7, 93.4);
+    const pierLight = new THREE.PointLight(0xffcf6e, 0, 22, 1.45);
+    pierLight.position.set(spec.pierX - spec.gangwaySide * 1.4, 2.6, 93.4);
+    streetLights.push(pierLight);
+    berthGroup.add(pierPost, pierBulb, pierLight);
+
+    tagEnvClickable(berthGroup, spec.id);
+    scene.add(berthGroup);
+
+    // --- Docked 2-Deck Low-Poly Ferry Boat ---
+    const ferry = new THREE.Group();
+    ferry.position.set(spec.boatX, -1.2, 85.5);
+
+    // Main lower hull
+    const lowerHull = new THREE.Mesh(
+      track(new THREE.BoxGeometry(4.6, 1.15, 11.4)),
+      spec.roofMat,
+    );
+    lowerHull.position.y = 0.25;
+
+    // Tapered bow & stern wedges
+    const bow = new THREE.Mesh(track(new THREE.ConeGeometry(2.3, 2.8, 4)), spec.roofMat);
+    bow.rotation.x = Math.PI / 2;
+    bow.rotation.y = Math.PI / 4;
+    bow.scale.set(1.0, 1.0, 0.36);
+    bow.position.set(0, 0.28, 7.05);
+
+    const stern = new THREE.Mesh(track(new THREE.BoxGeometry(4.2, 1.05, 1.4)), spec.roofMat);
+    stern.position.set(0, 0.28, -6.3);
+
+    // Crisp white main passenger deck cabin
+    const mainCabin = new THREE.Mesh(
+      track(new THREE.BoxGeometry(4.1, 1.45, 9.2)),
+      mats.stuccoWhite,
+    );
+    mainCabin.position.set(0, 1.5, -0.2);
+
+    // Accent stripe band around ferry
+    const stripeBand = new THREE.Mesh(
+      track(new THREE.BoxGeometry(4.72, 0.26, 11.5)),
+      spec.stripeMat,
+    );
+    stripeBand.position.set(0, 0.72, 0);
+
+    // Main deck glowing cabin windows on both sides
+    const winGeo = track(new THREE.BoxGeometry(4.22, 0.52, 1.15));
+    for (const wz of [-3.4, -1.6, 0.2, 2.0, 3.6]) {
+      const w = new THREE.Mesh(winGeo, mats.windowGlow);
+      w.position.set(0, 1.62, wz);
+      ferry.add(w);
+    }
+
+    // Upper deck floor & railing
+    const upperDeck = new THREE.Mesh(
+      track(new THREE.BoxGeometry(4.3, 0.22, 9.6)),
+      spec.roofMat,
+    );
+    upperDeck.position.set(0, 2.32, -0.3);
+
+    // Captain's Bridge & upper passenger lounge
+    const bridge = new THREE.Mesh(
+      track(new THREE.BoxGeometry(3.2, 1.15, 4.4)),
+      mats.stuccoWhite,
+    );
+    bridge.position.set(0, 2.98, 1.2);
+    const bridgeWin = new THREE.Mesh(
+      track(new THREE.BoxGeometry(3.3, 0.5, 3.6)),
+      mats.windowGlow,
+    );
+    bridgeWin.position.set(0, 3.08, 1.35);
+    const bridgeRoof = new THREE.Mesh(
+      track(new THREE.BoxGeometry(3.5, 0.18, 4.7)),
+      spec.roofMat,
+    );
+    bridgeRoof.position.set(0, 3.62, 1.2);
+
+    // Smokestack funnel
+    const funnel = new THREE.Mesh(
+      track(new THREE.CylinderGeometry(0.32, 0.42, 1.2, 8)),
+      spec.roofMat,
+    );
+    funnel.position.set(0, 3.0, -2.5);
+    const funnelTop = new THREE.Mesh(
+      track(new THREE.CylinderGeometry(0.34, 0.34, 0.22, 8)),
+      mats.ironBlack,
+    );
+    funnelTop.position.set(0, 3.62, -2.5);
+
+    // Bow mast & warm deck navigation lights
+    const mastPole = new THREE.Mesh(
+      track(new THREE.CylinderGeometry(0.07, 0.09, 1.5, 6)),
+      mats.metalPole,
+    );
+    mastPole.position.set(0, 4.35, 2.2);
+    const mastBulb = new THREE.Mesh(track(new THREE.SphereGeometry(0.18, 7, 7)), mats.lampBulb);
+    mastBulb.position.set(0, 5.15, 2.2);
+
+    // Lifebuoys on sides
+    const buoyGeo = track(new THREE.TorusGeometry(0.24, 0.08, 6, 10));
+    for (const side of [-1, 1]) {
+      const buoy = new THREE.Mesh(buoyGeo, mats.trimRed);
+      buoy.rotation.y = Math.PI / 2;
+      buoy.position.set(side * 2.12, 1.45, -3.9);
+      ferry.add(buoy);
+    }
+
+    ferry.add(
+      lowerHull,
+      bow,
+      stern,
+      mainCabin,
+      stripeBand,
+      upperDeck,
+      bridge,
+      bridgeWin,
+      bridgeRoof,
+      funnel,
+      funnelTop,
+      mastPole,
+      mastBulb,
+    );
+    tagEnvClickable(ferry, spec.id);
+    scene.add(ferry);
+    ferryBoats.push(ferry);
+  };
+
+  const ferryRedMat = new THREE.MeshStandardMaterial({
+    color: 0xdc2626,
+    roughness: 0.42,
+    metalness: 0.08,
+    flatShading: true,
   });
-  scene.add(boatGroup);
+  const ferryGreenMat = new THREE.MeshStandardMaterial({
+    color: 0x16a34a,
+    roughness: 0.42,
+    metalness: 0.08,
+    flatShading: true,
+  });
+  disposableMaterials.push(ferryRedMat, ferryGreenMat);
+
+  buildFerryBerthAndBoat({
+    id: 'ferry1',
+    pierX: -40,
+    boatX: -45.5,
+    berthLabel: 'ท่าที่ 1',
+    signColorHex: '#DC2626',
+    roofMat: ferryRedMat,
+    stripeMat: mats.trimYellow,
+    gangwaySide: -1,
+  });
+
+  buildFerryBerthAndBoat({
+    id: 'ferry2',
+    pierX: -24,
+    boatX: -18.5,
+    berthLabel: 'ท่าที่ 2',
+    signColorHex: '#16A34A',
+    roofMat: ferryGreenMat,
+    stripeMat: mats.trimYellow,
+    gangwaySide: 1,
+  });
+
+  // =========================================================
+  // 2B. DRIVING VEHICLES ON FRONT ISLAND ROAD (Toggleable!)
+  // outerRoad runs East-West at Z = 42.5, X: -74..+74
+  // =========================================================
+  const vehiclesGroup = new THREE.Group();
+  scene.add(vehiclesGroup);
+
+  const wheelGeo = track(new THREE.CylinderGeometry(0.32, 0.32, 0.24, 10));
+  wheelGeo.rotateZ(Math.PI / 2);
+  const headlightGeo = track(new THREE.BoxGeometry(0.24, 0.18, 0.1));
+  const taillightGeo = track(new THREE.BoxGeometry(0.24, 0.16, 0.1));
+
+  const vehicleSpecs: Array<{
+    kind: 'bus' | 'sedan' | 'van';
+    bodyMat: THREE.Material;
+    x: number;
+    z: number;
+    dir: 1 | -1;
+    speed: number;
+  }> = [
+    // Eastbound lane (+X, z = 44.3)
+    { kind: 'bus', bodyMat: mats.trimYellow, x: -58, z: 44.3, dir: 1, speed: 7.4 },
+    { kind: 'sedan', bodyMat: mats.trimBlue, x: -12, z: 44.3, dir: 1, speed: 9.2 },
+    { kind: 'sedan', bodyMat: mats.trimGreen, x: 38, z: 44.3, dir: 1, speed: 8.4 },
+    // Westbound lane (-X, z = 40.7)
+    { kind: 'sedan', bodyMat: mats.trimRed, x: 56, z: 40.7, dir: -1, speed: 8.8 },
+    { kind: 'van', bodyMat: mats.roofBrown, x: 10, z: 40.7, dir: -1, speed: 7.9 },
+    { kind: 'sedan', bodyMat: mats.roofNavy, x: -42, z: 40.7, dir: -1, speed: 9.5 },
+  ];
+
+  for (const vs of vehicleSpecs) {
+    const vg = new THREE.Group();
+    const wheels: THREE.Mesh[] = [];
+
+    const isBus = vs.kind === 'bus';
+    const isVan = vs.kind === 'van';
+    const bodyLen = isBus ? 4.4 : isVan ? 3.5 : 2.9;
+    const bodyW = isBus ? 1.65 : 1.5;
+
+    // Lower chassis body (facing +Z in local space, rotated by dir * PI/2)
+    const chassis = new THREE.Mesh(
+      track(new THREE.BoxGeometry(bodyW, isBus ? 1.15 : 0.65, bodyLen)),
+      vs.bodyMat,
+    );
+    chassis.position.y = isBus ? 0.88 : 0.62;
+    vg.add(chassis);
+
+    // Upper cabin / roof
+    const cabin = new THREE.Mesh(
+      track(
+        new THREE.BoxGeometry(
+          bodyW - 0.14,
+          isBus ? 0.65 : isVan ? 0.85 : 0.56,
+          isBus ? bodyLen - 0.35 : isVan ? bodyLen - 0.55 : 1.55,
+        ),
+      ),
+      isBus ? mats.trimYellow : isVan ? mats.stuccoWhite : vs.bodyMat,
+    );
+    cabin.position.set(0, isBus ? 1.62 : isVan ? 1.28 : 1.16, isBus ? -0.05 : -0.18);
+    vg.add(cabin);
+
+    // Cabin windows (glowing softly at night!)
+    const glass = new THREE.Mesh(
+      track(
+        new THREE.BoxGeometry(
+          bodyW - 0.08,
+          isBus ? 0.45 : 0.4,
+          isBus ? bodyLen - 0.55 : isVan ? bodyLen - 0.72 : 1.32,
+        ),
+      ),
+      mats.windowGlow,
+    );
+    glass.position.set(0, isBus ? 1.58 : isVan ? 1.28 : 1.16, isBus ? -0.05 : -0.18);
+    vg.add(glass);
+
+    // Headlights (+Z front) & Taillights (-Z rear)
+    for (const sx of [-bodyW * 0.32, bodyW * 0.32]) {
+      const hl = new THREE.Mesh(headlightGeo, mats.lampBulb);
+      hl.position.set(sx, 0.65, bodyLen / 2 + 0.03);
+      const tl = new THREE.Mesh(taillightGeo, mats.trimRed);
+      tl.position.set(sx, 0.65, -bodyLen / 2 - 0.03);
+      vg.add(hl, tl);
+    }
+
+    // 4 Spinning Wheels
+    const wheelZ = bodyLen * 0.31;
+    for (const wx of [-bodyW * 0.48, bodyW * 0.48]) {
+      for (const wz of [-wheelZ, wheelZ]) {
+        const w = new THREE.Mesh(wheelGeo, mats.ironBlack);
+        w.position.set(wx, 0.32, wz);
+        vg.add(w);
+        wheels.push(w);
+      }
+    }
+
+    vg.position.set(vs.x, 0.04, vs.z);
+    vg.rotation.y = vs.dir === 1 ? Math.PI / 2 : -Math.PI / 2;
+    vg.traverse((c) => {
+      if ((c as THREE.Mesh).isMesh) {
+        c.castShadow = true;
+        c.receiveShadow = true;
+      }
+    });
+
+    vehiclesGroup.add(vg);
+    roadVehicles.push({
+      group: vg,
+      wheels,
+      x: vs.x,
+      z: vs.z,
+      dir: vs.dir,
+      speed: vs.speed,
+    });
+  }
 
   // =========================================================
   // 3. PERIMETER WALLS & FENCES (Yellow Front/Sides, Black Back)
@@ -1001,7 +1348,10 @@ export function buildCampusEnvironment(
     rainRippleZ,
     rainRipplePhase,
     seaFoamMesh,
-    boatGroup,
+    ferryBoats,
+    vehiclesGroup,
+    roadVehicles,
+    clickableRoots,
     sunMesh,
     moonMesh: moonGroup,
     starsMesh,

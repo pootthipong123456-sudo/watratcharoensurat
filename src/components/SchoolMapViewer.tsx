@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Building2,
+  Car,
   ChevronLeft,
   ChevronRight,
   CloudRain,
@@ -57,6 +58,7 @@ export default function SchoolMapViewer() {
   const [leftMenuOpen, setLeftMenuOpen] = useState(true);
   const [rightPanelOpen, setRightPanelOpen] = useState(true);
   const [labelsVisible, setLabelsVisible] = useState(true);
+  const [vehiclesVisible, setVehiclesVisible] = useState(true);
   const [autoRotate, setAutoRotate] = useState(false);
   const [timeHour, setTimeHour] = useState(13.0);
   const [weatherMode, setWeatherMode] = useState<WeatherMode>('clear');
@@ -113,6 +115,10 @@ export default function SchoolMapViewer() {
   useEffect(() => {
     managerRef.current?.setAutoRotate(autoRotate);
   }, [autoRotate]);
+
+  useEffect(() => {
+    managerRef.current?.setVehiclesVisible(vehiclesVisible);
+  }, [vehiclesVisible]);
 
   const handleSelectBuilding = (id: string) => {
     setSelectedId(id);
@@ -280,6 +286,22 @@ export default function SchoolMapViewer() {
           >
             <RotateCw className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">หมุนรอบ</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setVehiclesVisible((v) => !v)}
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+              vehiclesVisible
+                ? 'bg-indigo-600 text-white'
+                : isNightMode
+                  ? 'hover:bg-slate-800 text-slate-400'
+                  : 'hover:bg-slate-100 text-slate-500'
+            }`}
+            title="เปิด-ปิดรถวิ่งบนถนนหน้าโรงเรียน"
+          >
+            <Car className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">รถถนน</span>
           </button>
         </div>
       </header>

@@ -6,6 +6,7 @@ import type { CampusLocation, WeatherMode } from '../types/campus';
 import { createCampusMaterials, type CampusMaterials } from './materials';
 import { buildAllCampusBuildings, type AnimatedCampusParts } from './builders/buildings';
 import { buildCampusEnvironment, type CampusEnvironmentParts } from './builders/environment';
+import { buildCampusStudents, type CampusStudentParts } from './builders/students';
 
 // Reusable module-scope helpers (zero GC inside animation loop)
 const _projVec = new THREE.Vector3();
@@ -73,6 +74,7 @@ export class CampusSceneManager {
   private mats: CampusMaterials;
   private buildingParts: AnimatedCampusParts;
   private envParts: CampusEnvironmentParts;
+  private studentParts: CampusStudentParts;
 
   private sunLight: THREE.DirectionalLight;
   private rimLight: THREE.DirectionalLight;
@@ -87,6 +89,9 @@ export class CampusSceneManager {
   private labelElements = new Map<string, HTMLElement>();
   private labelsVisible = true;
   private locationMap = new Map<string, CampusLocation>();
+  private clickableRoots: THREE.Object3D[] = [];
+  private studentsActive = true;
+  private vehiclesActive = true;
 
   // Smooth camera flight state
   private flyActive = false;
@@ -207,6 +212,11 @@ export class CampusSceneManager {
     this.mats = createCampusMaterials(maxAniso);
     this.envParts = buildCampusEnvironment(this.scene, this.mats, maxAniso);
     this.buildingParts = buildAllCampusBuildings(this.scene, this.mats, maxAniso);
+    this.studentParts = buildCampusStudents(this.scene, this.mats);
+    this.clickableRoots = [
+      ...this.buildingParts.clickableRoots,
+      ...this.envParts.clickableRoots,
+    ];
 
     // Pre-compile shaders on hardware GPUs
     if (!this.isSoftwareGl) {
@@ -258,6 +268,11 @@ export class CampusSceneManager {
     if (!this.isSoftwareGl) {
       this.controls.autoRotate = enabled;
     }
+  }
+
+  public setVehiclesVisible(visible: boolean) {
+    this.vehiclesActive = visible;
+    this.envParts.vehiclesGroup.visible = visible;
   }
 
   public setTimeOfDay(hour: number) {
@@ -318,7 +333,7 @@ export class CampusSceneManager {
     this.pointerVec.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
 
     this.raycaster.setFromCamera(this.pointerVec, this.camera);
-    const hits = this.raycaster.intersectObjects(this.buildingParts.clickableRoots, true);
+    const hits = this.raycaster.intersectObjects(this.clickableRoots, true);
 
     if (hits.length > 0) {
       let obj: THREE.Object3D | null = hits[0].object;
@@ -344,7 +359,7 @@ export class CampusSceneManager {
     this.pointerVec.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
 
     this.raycaster.setFromCamera(this.pointerVec, this.camera);
-    const hits = this.raycaster.intersectObjects(this.buildingParts.clickableRoots, true);
+    const hits = this.raycaster.intersectObjects(this.clickableRoots, true);
     this.renderer.domElement.style.cursor = hits.length > 0 ? 'pointer' : 'grab';
   }
 
@@ -482,6 +497,11 @@ export class CampusSceneManager {
     for (const pt of this.buildingParts.buildingLights) {
       pt.intensity = lampOn * 18;
     }
+
+    // Hide walking students & football kids during rain or nighttime
+    const showStudents = rain < 0.2 && nightFactor < 0.38;
+    this.studentsActive = showStudents;
+    this.studentParts.studentsGroup.visible = showStudents;
   }
 
   private updateAnimatedProps(elapsed: number, delta: number) {
@@ -527,9 +547,14 @@ export class CampusSceneManager {
     this.envParts.seaFoamMesh.scale.setScalar(1 + surfWave * 0.008 * waveAmp);
     this.envParts.seaFoamMesh.position.y = -1.16 + surfWave * 0.03 * waveAmp;
 
-    this.envParts.boatGroup.position.y = -1.2 + Math.sin(elapsed * 1.7 * (1 + this.currentRain * 0.35)) * 0.12 * waveAmp;
-    this.envParts.boatGroup.rotation.z = Math.sin(elapsed * 1.3) * 0.045 * waveAmp;
-    this.envParts.boatGroup.rotation.x = Math.cos(elapsed * 1.1) * 0.03 * waveAmp;
+    for (let i = 0; i < this.envParts.ferryBoats.length; i++) {
+      const ferry = this.envParts.ferryBoats[i];
+      const phase = i * 1.65;
+      ferry.position.y =
+        -1.2 + Math.sin(elapsed * 1.55 * (1 + this.currentRain * 0.35) + phase) * 0.1 * waveAmp;
+      ferry.rotation.z = Math.sin(elapsed * 1.15 + phase) * 0.032 * waveAmp;
+      ferry.rotation.x = Math.cos(elapsed * 1.0 + phase) * 0.022 * waveAmp;
+    }
 
     // 6. Raindrops & expanding puddle/water splash ripples (zero-GC array updates)
     if (this.currentRain > 0.02) {
@@ -598,6 +623,102 @@ export class CampusSceneManager {
 
       // Gentle tail swish
       s.tail.rotation.y = Math.sin(elapsed * s.wiggleSpeed + s.phase) * 0.4;
+    }
+
+    // 8. Students in Thai school uniforms walking around campus (hidden during rain/night)
+    if (this.studentsActive) {
+      const walkers = this.studentParts.walkers;
+      for (let i = 0; i < walkers.length; i++) {
+        const w = walkers[i];
+        w.distance = (w.distance + w.speed * delta) % w.totalLength;
+        let rem = w.distance;
+        let segIdx = 0;
+        const segs = w.segmentLengths;
+        while (segIdx < segs.length - 1 && rem > segs[segIdx]) {
+          rem -= segs[segIdx];
+          segIdx++;
+        }
+        const p1 = w.waypoints[segIdx];
+        const p2 = w.waypoints[(segIdx + 1) % w.waypoints.length];
+        const segLen = segs[segIdx] || 1;
+        const t = rem / segLen;
+
+        const x = p1[0] + (p2[0] - p1[0]) * t;
+        const z = p1[1] + (p2[1] - p1[1]) * t;
+        const stride = elapsed * 8.5 + w.stridePhase;
+        const swing = Math.sin(stride) * 0.56;
+        const y = w.baseY + Math.abs(Math.sin(stride)) * 0.045;
+
+        w.group.position.set(x, y, z);
+
+        const targetYaw = Math.atan2(p2[0] - p1[0], p2[1] - p1[1]);
+        let diff = targetYaw - w.group.rotation.y;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        w.group.rotation.y += diff * Math.min(1, delta * 10);
+
+        w.leftLeg.rotation.x = swing;
+        w.rightLeg.rotation.x = -swing;
+        w.leftArm.rotation.x = -swing * 0.78;
+        w.rightArm.rotation.x = swing * 0.78;
+      }
+
+      // 9. Kids playing soccer on the football field & bouncing soccer ball (zero-GC)
+      const players = this.studentParts.soccerPlayers;
+      for (let i = 0; i < players.length; i++) {
+        const p = players[i];
+        const theta = p.phase + elapsed * p.speed * p.dir;
+        const cosT = Math.cos(theta);
+        const sinT = Math.sin(theta);
+        const x = p.cx + cosT * p.rx;
+        const z = p.cz + sinT * p.rz;
+        const stride = elapsed * (p.isKeeper ? 9.5 : 13.0) + p.phase;
+        const swing = Math.sin(stride) * (p.isKeeper ? 0.34 : 0.74);
+        const y = 0.06 + Math.abs(Math.sin(stride)) * (p.isKeeper ? 0.035 : 0.065);
+
+        p.group.position.set(x, y, z);
+
+        if (p.isKeeper) {
+          // Goalkeepers face toward center of pitch
+          p.group.rotation.y = p.cx < -9 ? Math.PI / 2 : -Math.PI / 2;
+        } else {
+          const dx = -sinT * p.rx * p.dir;
+          const dz = cosT * p.rz * p.dir;
+          p.group.rotation.y = Math.atan2(dx, dz);
+        }
+
+        p.leftLeg.rotation.x = swing;
+        p.rightLeg.rotation.x = -swing;
+        p.leftArm.rotation.x = -swing * 0.85;
+        p.rightArm.rotation.x = swing * 0.85;
+      }
+
+      // Animated soccer ball bouncing across midfield
+      const ball = this.studentParts.soccerBall;
+      ball.position.set(
+        -9 + Math.sin(elapsed * 1.15) * 7.2,
+        0.34 + Math.abs(Math.sin(elapsed * 4.2)) * 0.42,
+        22.4 + Math.sin(elapsed * 1.75) * 3.4,
+      );
+      ball.rotation.x += delta * 5.2;
+      ball.rotation.z += delta * 3.6;
+    }
+
+    // 10. Driving vehicles back and forth along front island road (zero-GC)
+    if (this.vehiclesActive) {
+      const vehicles = this.envParts.roadVehicles;
+      for (let i = 0; i < vehicles.length; i++) {
+        const v = vehicles[i];
+        v.x += v.dir * v.speed * delta;
+        if (v.x > 72) v.x = -72;
+        else if (v.x < -72) v.x = 72;
+        v.group.position.x = v.x;
+
+        const wheelSpin = v.speed * delta * 2.2;
+        for (let w = 0; w < v.wheels.length; w++) {
+          v.wheels[w].rotation.x += wheelSpin;
+        }
+      }
     }
   }
 
@@ -770,6 +891,9 @@ export class CampusSceneManager {
     this.envParts.disposableGeometries.forEach((g) => g.dispose());
     this.envParts.disposableTextures.forEach((t) => t.dispose());
     this.envParts.disposableMaterials.forEach((m) => m.dispose());
+
+    this.studentParts.disposableGeometries.forEach((g) => g.dispose());
+    this.studentParts.disposableMaterials.forEach((m) => m.dispose());
 
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode === this.container) {
