@@ -866,15 +866,15 @@ export function buildAllCampusBuildings(
     const g = new THREE.Group();
     g.position.set(-9, 0, 6.8);
 
-    // 2-tier clean white base & steps
+    // 2-tier navy blue base & steps
     const step1 = new THREE.Mesh(
       track(new THREE.BoxGeometry(4.0, 0.24, 4.0)),
-      mats.concreteLight,
+      mats.roofNavy,
     );
     step1.position.y = 0.12;
     const step2 = new THREE.Mesh(
       track(new THREE.BoxGeometry(3.4, 0.24, 3.4)),
-      mats.stuccoWhite,
+      mats.roofNavy,
     );
     step2.position.y = 0.36;
     g.add(step1, step2);
@@ -903,14 +903,14 @@ export function buildAllCampusBuildings(
 
     const roofLower = new THREE.Mesh(
       track(new THREE.ConeGeometry(3.15, 1.25, 4)),
-      mats.roofRed,
+      mats.trimYellow,
     );
     roofLower.rotation.y = Math.PI / 4;
     roofLower.position.y = 4.05;
 
     const roofUpper = new THREE.Mesh(
       track(new THREE.ConeGeometry(2.15, 1.15, 4)),
-      mats.roofRed,
+      mats.trimYellow,
     );
     roofUpper.rotation.y = Math.PI / 4;
     roofUpper.position.y = 4.78;
