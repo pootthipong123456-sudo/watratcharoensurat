@@ -1,0 +1,6 @@
+{
+  "name": "แผนที่ 3 มิติ โรงเรียนวัดราษฏร์เจริญ",
+  "description": "เว็บแอปพลิเคชันแผนที่โรงเรียนวัดราษฏร์เจริญ 3 มิติแบบโต้ตอบได้ สไตล์ Low-Poly สีสันสดใส พร้อมระบบกลางวัน-กลางคืน และนำทางอาคารเรียน",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
